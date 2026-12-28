@@ -1,9 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import {
-  View, Text, TextInput, TouchableOpacity, ScrollView, StyleSheet, ActivityIndicator,
+  View, Text, TouchableOpacity, ScrollView, StyleSheet, ActivityIndicator,
 } from 'react-native';
 import { showAlert } from '../utils/dialog';
 import { required } from '../utils/validators';
+import useForm from '../hooks/useForm';
+import { ChoiceField, FormField } from './FormField';
+
+const normalizeOption = (option) =>
+  option !== null && typeof option === 'object'
+    ? { value: String(option.value ?? ''), label: String(option.label ?? option.value ?? '') }
+    : { value: String(option), label: String(option) };
 
 export default function makeFormScreen({ api, fields }) {
   return function FormScreen({ route, navigation }) {
@@ -11,107 +18,99 @@ export default function makeFormScreen({ api, fields }) {
     const defaults = route.params?.defaults || {};
     const isEdit = !!item;
 
-    const [values, setValues] = useState(() => {
-      const v = {};
-      fields.forEach((f) => {
-        v[f.name] = String(item?.[f.name] ?? defaults[f.name] ?? f.default ?? '');
-      });
-      return v;
+    const initialValues = {};
+    const schema = {};
+    fields.forEach((field) => {
+      initialValues[field.name] = String(item?.[field.name] ?? defaults[field.name] ?? field.default ?? '');
+      if (field.type === 'hidden') return;
+
+      const requiredField = field.required && (!field.requiredOnCreate || !isEdit);
+      const validators = (field.validate || []).map((rule) =>
+        (value, values) => {
+          const normalizedValue = String(value ?? '').trim();
+          if (!requiredField && normalizedValue === '') return '';
+          return rule(normalizedValue, values);
+        });
+      schema[field.name] = [
+        ...(requiredField ? [required(field.label)] : []),
+        ...validators,
+      ];
     });
-    const [errors, setErrors] = useState({});
+
+    const {
+      values,
+      getFieldProps,
+      handleSubmit,
+      submitting,
+    } = useForm({
+      initialValues,
+      schema,
+      onSubmit: async (submittedValues) => {
+        try {
+          const body = {};
+          fields.forEach((field) => {
+            body[field.name] = String(submittedValues[field.name] ?? '').trim();
+          });
+          const res = isEdit
+            ? await api.update(item.id, body)
+            : await api.create(body);
+          showAlert('Berhasil', res.message, () => navigation.goBack());
+        } catch (e) {
+          showAlert('Gagal menyimpan', e.message);
+        }
+      },
+    });
 
     const [options, setOptions] = useState({});
-    const [saving, setSaving] = useState(false);
-
-    const normalizeOption = (o) =>
-  o !== null && typeof o === 'object'
-    ? { value: String(o.value ?? ''), label: String(o.label ?? o.value ?? '') }
-    : { value: String(o), label: String(o) };
 
     // Muat pilihan untuk field select yang datanya berasal dari API
     useEffect(() => {
-      fields.filter((f) => f.loadOptions).forEach(async (f) => {
+      fields.forEach((f) => {
+        if (!f.loadOptions) return;
         try {
-          const opts = await f.loadOptions();
-          setOptions((o) => ({ ...o, [f.name]: opts }));
+          Promise.resolve(f.loadOptions()).then((loadedOptions) => {
+            setOptions((current) => ({ ...current, [f.name]: loadedOptions }));
+          }).catch((e) => {
+            showAlert('Gagal memuat pilihan', e.message);
+          });
         } catch (e) {
           showAlert('Gagal memuat pilihan', e.message);
         }
       });
     }, []);
 
-    const setField = (name, val) => setValues((v) => ({ ...v, [name]: val }));
-
-    const validate = () => {
-      const err = {};
-      fields.forEach((f) => {
-        if (f.type === 'hidden') return;
-        const val = values[f.name].trim();
-        const requiredField = f.required && (!f.requiredOnCreate || !isEdit);
-        if (val === '' && !requiredField) return;
-        const rules = [...(requiredField ? [required(f.label)] : []), ...(f.validate || [])];
-        for (const rule of rules) {
-          const msg = rule(val);
-          if (msg) { err[f.name] = msg; break; }
-        }
-      });
-      setErrors(err);
-      return Object.keys(err).length === 0;
-    };
-
-    const handleSave = async () => {
-      if (!validate()) return;
-      setSaving(true);
-      try {
-        const body = {};
-        fields.forEach((f) => { body[f.name] = values[f.name].trim(); });
-        const res = isEdit ? await api.update(item.id, body) : await api.create(body);
-        showAlert('Berhasil', res.message, () => navigation.goBack());
-      } catch (e) {
-        showAlert('Gagal menyimpan', e.message);
-      } finally {
-        setSaving(false);
-      }
-    };
-
     const renderField = (f) => {
       if (f.type === 'hidden') return null;
       const rawOpts = options[f.name] || f.options || [];
       const opts = (Array.isArray(rawOpts) ? rawOpts : []).map(normalizeOption);
+      const fieldProps = getFieldProps(f.name);
+      const label = `${f.label}${f.required && (!f.requiredOnCreate || !isEdit) ? ' *' : ''}`;
       return (
         <View key={f.name}>
-          <Text style={s.label}>{f.label}{f.required && (!f.requiredOnCreate || !isEdit) ? ' *' : ''}</Text>
           {f.type === 'select' ? (
-            <View style={s.chipRow}>
-              {opts.length === 0 && <Text style={s.hint}>Pilihan kosong / sedang dimuat...</Text>}
-              {opts.map((o) => {
-                const active = values[f.name] === String(o.value);
-                return (
-                  <TouchableOpacity
-                    key={o.value}
-                    style={[s.chip, active && s.chipActive]}
-                    onPress={() => setField(f.name, String(o.value))}>
-                    <Text style={active ? s.chipTextActive : s.chipText}>{o.label}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
+            <ChoiceField
+              {...fieldProps}
+              label={label}
+              options={opts}
+              onChange={fieldProps.onChangeText}
+            />
           ) : (
-            <TextInput
-             style={[s.input, f.type === 'multiline' && s.multiline, errors[f.name] && s.inputError]}
-              value={values[f.name]}
-              onChangeText={(t) => setField(f.name, t)}
+            <FormField
+              {...fieldProps}
+              label={label}
+              accessibilityLabel={f.accessibilityLabel || f.label}
               placeholder={f.type === 'date' ? 'YYYY-MM-DD' : f.placeholder}
               keyboardType={
-                f.type === 'number' ? 'numeric' : f.type === 'email' ? 'email-address' : 'default'
+                f.keyboardType
+                  || (f.type === 'number' ? 'numeric' : f.type === 'email' ? 'email-address' : 'default')
               }
-              secureTextEntry={f.type === 'password'}
+              secureTextEntry={f.secureTextEntry === undefined ? f.type === 'password' : f.secureTextEntry}
               autoCapitalize={f.type === 'email' || f.type === 'password' ? 'none' : 'sentences'}
-              multiline={f.type === 'multiline'}
+              multiline={f.multiline === undefined ? f.type === 'multiline' : f.multiline}
               maxLength={f.maxLength}
+              style={f.type === 'multiline' && s.multiline}
             />
           )}
-          {!!errors[f.name] && <Text style={s.error}>{errors[f.name]}</Text>}
         </View>
       );
     };
@@ -119,8 +118,8 @@ export default function makeFormScreen({ api, fields }) {
     return (
       <ScrollView style={s.container} keyboardShouldPersistTaps="handled">
         {fields.map(renderField)}
-        <TouchableOpacity style={s.btn} onPress={handleSave} disabled={saving}>
-          {saving ? <ActivityIndicator color="#fff" />
+        <TouchableOpacity style={s.btn} onPress={handleSubmit} disabled={submitting}>
+          {submitting ? <ActivityIndicator color="#fff" />
                   : <Text style={s.btnText}>{isEdit ? 'Perbarui' : 'Simpan'}</Text>}
         </TouchableOpacity>
         <View style={{ height: 40 }} />
@@ -131,17 +130,7 @@ export default function makeFormScreen({ api, fields }) {
 
 const s = StyleSheet.create({
   container: { flex: 1, padding: 16, backgroundColor: '#fff' },
-  label: { fontWeight: '600', marginTop: 14, marginBottom: 6 },
-  input: { borderWidth: 1, borderColor: '#d1d5db', borderRadius: 8, padding: 10 },
   multiline: { minHeight: 80, textAlignVertical: 'top' },
-  inputError: { borderColor: '#ef4444' },
-  error: { color: '#ef4444', marginTop: 4 },
-  hint: { color: '#6b7280' },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap' },
-  chip: { borderWidth: 1, borderColor: '#d1d5db', borderRadius: 16, paddingVertical: 6, paddingHorizontal: 12, marginRight: 6, marginBottom: 6 },
-  chipActive: { backgroundColor: '#2563eb', borderColor: '#2563eb' },
-  chipText: { color: '#111827' },
-  chipTextActive: { color: '#fff', fontWeight: '600' },
   btn: { backgroundColor: '#2563eb', padding: 14, borderRadius: 8, marginTop: 24, alignItems: 'center' },
   btnText: { color: '#fff', fontWeight: 'bold', fontSize: 16 },
 });

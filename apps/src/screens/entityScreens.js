@@ -3,7 +3,18 @@ import makeFormScreen from '../components/makeFormScreen';
 import {
   dokterApi, poliApi, pasienApi, pendaftaranApi, jadwalPraktikApi, rekamMedisApi, resepApi, usersApi,
 } from '../services/apis';
-import { exactDigits, isDate, positiveInt } from '../utils/validators';
+import {
+  exactDigits,
+  inRange,
+  isDate,
+  maxLength,
+  minLength,
+  notFuture,
+  oneOf,
+  pattern,
+  positiveInt,
+  timeAfter,
+} from '../utils/validators';
 import { showAlert } from '../utils/dialog';
 
 // ---------- Pemuat pilihan untuk field select ----------
@@ -34,10 +45,25 @@ export const JadwalPraktikForm = makeFormScreen({
   fields: [
     { name: 'dokter_id', label: 'Dokter', type: 'select', required: true, loadOptions: dokterOptions },
     { name: 'poli_id', label: 'Poli', type: 'select', required: true, loadOptions: poliOptions },
-    { name: 'hari', label: 'Hari', required: true, placeholder: 'Contoh: Senin' },
-    { name: 'jam_mulai', label: 'Jam Mulai', required: true, placeholder: '08:00' },
-    { name: 'jam_selesai', label: 'Jam Selesai', required: true, placeholder: '12:00' },
-    { name: 'kuota', label: 'Kuota', type: 'number', required: true, default: '20', validate: [positiveInt('Kuota')] },
+    {
+      name: 'hari', label: 'Hari', required: true, placeholder: 'Contoh: Senin',
+      validate: [oneOf(['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'])],
+    },
+    {
+      name: 'jam_mulai', label: 'Jam Mulai', required: true, placeholder: '08:00',
+      validate: [pattern(/^(?:[01]\d|2[0-3]):[0-5]\d$/, 'Jam harus berformat HH:MM')],
+    },
+    {
+      name: 'jam_selesai', label: 'Jam Selesai', required: true, placeholder: '12:00',
+      validate: [
+        pattern(/^(?:[01]\d|2[0-3]):[0-5]\d$/, 'Jam harus berformat HH:MM'),
+        timeAfter('jam_mulai'),
+      ],
+    },
+    {
+      name: 'kuota', label: 'Kuota', type: 'number', required: true, default: '20',
+      validate: [inRange(1, 100)],
+    },
   ],
 });
 const userOptions = async () =>
@@ -54,9 +80,18 @@ export const DokterList = makeListScreen({
 export const DokterForm = makeFormScreen({
   api: dokterApi,
   fields: [
-    { name: 'nama', label: 'Nama Dokter', required: true, maxLength: 100 },
-    { name: 'spesialisasi', label: 'Spesialisasi', maxLength: 100 },
-    { name: 'no_sip', label: 'No. SIP', maxLength: 50 },
+    {
+      name: 'nama', label: 'Nama Dokter', required: true, maxLength: 100,
+      validate: [minLength(3), maxLength(100)],
+    },
+    { name: 'spesialisasi', label: 'Spesialisasi', required: true, maxLength: 100 },
+    {
+      name: 'no_sip', label: 'No. SIP', required: true, maxLength: 30,
+      validate: [
+        maxLength(30),
+        pattern(/^[A-Za-z0-9\/-]+$/, 'No. SIP hanya boleh berisi huruf, angka, tanda hubung, dan garis miring'),
+      ],
+    },
   ],
 });
 
@@ -76,10 +111,14 @@ export const PasienForm = makeFormScreen({
     { name: 'nik', label: 'NIK', type: 'number', required: true, maxLength: 16, validate: [exactDigits('NIK', 16)] },
     { name: 'no_rm', label: 'No. Rekam Medis', required: true, maxLength: 20 },
     { name: 'nama', label: 'Nama Lengkap', required: true, maxLength: 100 },
-    { name: 'tgl_lahir', label: 'Tanggal Lahir', type: 'date', required: true, validate: [isDate('Tanggal lahir')] },
+    {
+      name: 'tgl_lahir', label: 'Tanggal Lahir', type: 'date', required: true,
+      validate: [isDate('Tanggal lahir'), notFuture()],
+    },
     {
       name: 'jenis_kelamin', label: 'Jenis Kelamin', type: 'select', required: true,
       options: [{ value: 'L', label: 'Laki-laki' }, { value: 'P', label: 'Perempuan' }],
+      validate: [oneOf(['L', 'P'])],
     },
     { name: 'alamat', label: 'Alamat', type: 'multiline' },
   ],
