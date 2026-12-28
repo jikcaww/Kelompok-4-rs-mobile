@@ -4,27 +4,29 @@ import {
   StyleSheet, ActivityIndicator,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
+import { useAuth } from '../context/AuthContext';
 import { getPoli, searchPoli, deletePoli } from '../services/poliService';
 import { showAlert, confirmDialog } from '../utils/dialog';
 
 export default function PoliListScreen({ navigation }) {
+  const { user } = useAuth();
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(false);
   const [keyword, setKeyword] = useState('');
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     try {
       setData(await getPoli());
     } catch (e) {
-      showAlert('Gagal memuat', e.message);
+      showAlert('Gagal memuat', e?.message || 'Data Poli tidak dapat dimuat.');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   // Dipanggil setiap layar ini tampil kembali (mis. setelah simpan data)
-  useFocusEffect(useCallback(() => { loadData(); }, []));
+  useFocusEffect(useCallback(() => { loadData(); }, [loadData]));
 
   const handleSearch = async () => {
     if (keyword.trim() === '') return loadData();
@@ -32,7 +34,7 @@ export default function PoliListScreen({ navigation }) {
     try {
       const hasil = await searchPoli(keyword.trim());
       setData([hasil]); // API mengembalikan satu objek
-    } catch (e) {
+    } catch {
       setData([]); // 404 = tidak ditemukan
     } finally {
       setLoading(false);
@@ -40,14 +42,20 @@ export default function PoliListScreen({ navigation }) {
   };
 
   const handleDelete = (item) => {
-    confirmDialog('Hapus Poli', `Yakin menghapus "${item.nama_poli}"?`, async () => {
-      try {
-        await deletePoli(item.id);
-        loadData();
-      } catch (e) {
-        showAlert('Gagal menghapus', e.message);
-      }
-    });
+    if (user?.role !== 'admin') return;
+
+    confirmDialog(
+      'Hapus Poli?',
+      `Yakin ingin menghapus "${item.nama_poli}"? Jadwal praktik yang menggunakan Poli ini dapat terdampak.`,
+      async () => {
+        try {
+          await deletePoli(item.id);
+          await loadData();
+        } catch (e) {
+          showAlert('Gagal menghapus', e?.message || 'Poli tidak dapat dihapus.');
+        }
+      },
+    );
   };
 
   const renderItem = ({ item }) => (
@@ -61,11 +69,13 @@ export default function PoliListScreen({ navigation }) {
         onPress={() => navigation.navigate('PoliForm', { item })}>
         <Text style={s.btnText}>Edit</Text>
       </TouchableOpacity>
-      <TouchableOpacity
-        style={[s.btn, { backgroundColor: '#ef4444' }]}
-        onPress={() => handleDelete(item)}>
-        <Text style={s.btnText}>Hapus</Text>
-      </TouchableOpacity>
+      {user?.role === 'admin' ? (
+        <TouchableOpacity
+          style={[s.btn, { backgroundColor: '#ef4444' }]}
+          onPress={() => handleDelete(item)}>
+          <Text style={s.btnText}>Hapus</Text>
+        </TouchableOpacity>
+      ) : null}
     </View>
   );
 
