@@ -84,6 +84,7 @@ export default function PoliFormScreen({ route, navigation }) {
           'Nama Poli sudah digunakan',
         )),
       ],
+      lokasi: [maxLength(150, 'Lokasi maksimal 150 karakter')],
     };
   }, [item, poliList]);
 
