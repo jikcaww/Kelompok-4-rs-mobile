@@ -4,16 +4,29 @@ header('Access-Control-Allow-Methods: POST, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type');
 header('Content-Type: application/json; charset=UTF-8');
 
-require_once '../config/database.php';
 require_once '../helpers/response.php';
 
-
-$id         = $_GET['id'] ?? null;
-
-if (empty($id)) {
-    sendResponse('error', 'Id wajib diisi', null, 400);
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+    http_response_code(204);
+    exit;
+}
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    sendResponse('error', 'Method harus POST', null, 405);
 }
 
+$id = $_GET['id'] ?? null;
+
+if (
+    !is_scalar($id)
+    || trim((string)$id) === ''
+    || filter_var($id, FILTER_VALIDATE_INT) === false
+    || (int)$id < 1
+) {
+    sendResponse('error', 'Id wajib diisi', null, 400);
+}
+$id = (int)$id;
+
+require_once '../config/database.php';
 $pdo    = getConnection();
 $cek    = $pdo->prepare("SELECT id FROM poli WHERE id = ?");
 $cek->execute([$id]);
@@ -37,4 +50,4 @@ try {
 
 sendResponse('success', 'Data Poli Berhasil dihapus', [
     'id'        => $id
-], 201);
+], 200);

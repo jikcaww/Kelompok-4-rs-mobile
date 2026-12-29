@@ -25,14 +25,23 @@ if (!is_array($input)) {
     $input = $_POST;
 }
 
-$nama_poli = trim($input['nama_poli'] ?? '');
-$lokasi    = trim($input['lokasi'] ?? '');
+$rawNamaPoli = $input['nama_poli'] ?? '';
+$rawLokasi   = $input['lokasi'] ?? '';
+$nama_poli   = is_scalar($rawNamaPoli) ? trim((string)$rawNamaPoli) : '';
+$nama_poli   = preg_replace('/\s+/u', ' ', $nama_poli);
+$lokasi      = is_scalar($rawLokasi) ? trim((string)$rawLokasi) : '';
 
-if ($nama_poli === '') {
+if ($nama_poli === null || $nama_poli === '') {
     sendResponse('error', 'Nama poli wajib diisi', null, 400);
 }
-if (mb_strlen($nama_poli, 'UTF-8') > 100) {
-    sendResponse('error', 'Nama poli maksimal 100 karakter', null, 400);
+if (mb_strlen($nama_poli, 'UTF-8') < 3) {
+    sendResponse('error', 'Nama poli minimal 3 karakter', null, 400);
+}
+if (mb_strlen($nama_poli, 'UTF-8') > 50) {
+    sendResponse('error', 'Nama poli maksimal 50 karakter', null, 400);
+}
+if (!preg_match('/\A[A-Za-z0-9 .&-]+\z/', $nama_poli)) {
+    sendResponse('error', 'Nama poli mengandung karakter yang tidak diperbolehkan', null, 400);
 }
 if (mb_strlen($lokasi, 'UTF-8') > 150) {
     sendResponse('error', 'Lokasi maksimal 150 karakter', null, 400);

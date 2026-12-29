@@ -1,10 +1,43 @@
 import { BASE_URL } from '../config/api';
 
-async function request(url, options) {
+function responseError(message, response, json, conflictField) {
+  const error = new Error(message);
+  error.status = response.status;
+
+  if (json?.field !== undefined) {
+    error.field = json.field;
+  } else if (response.status === 409 && conflictField) {
+    error.field = conflictField;
+  }
+
+  if (json?.errors !== undefined) {
+    error.errors = json.errors;
+  }
+
+  return error;
+}
+
+async function request(url, options, { conflictField } = {}) {
   const res = await fetch(url, options);
-  const json = await res.json();
-  if (!res.ok || json.status !== 'success') {
-    throw new Error(json.message || 'Terjadi kesalahan pada server');
+  let json;
+  try {
+    json = await res.json();
+  } catch {
+    throw responseError(
+      'Respons server bukan JSON. Periksa error PHP.',
+      res,
+      null,
+      conflictField,
+    );
+  }
+
+  if (!res.ok || json?.status !== 'success') {
+    throw responseError(
+      json?.message || 'Terjadi kesalahan pada server',
+      res,
+      json,
+      conflictField,
+    );
   }
   return json;
 }
@@ -25,13 +58,14 @@ export const createPoli = (nama_poli, lokasi) =>
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ nama_poli, lokasi }),
-  });
+  }, { conflictField: 'nama_poli' });
 
 // UPDATE - parameter lewat query string
 export const updatePoli = (id, nama_poli, lokasi) =>
   request(
     `${BASE_URL}/poli/update.php?id=${id}&nama_poli=${q(nama_poli)}&lokasi=${q(lokasi)}`,
-    { method: 'POST' }
+    { method: 'POST' },
+    { conflictField: 'nama_poli' }
   );
 
 // DELETE - parameter lewat query string
